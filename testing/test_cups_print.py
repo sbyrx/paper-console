@@ -114,15 +114,13 @@ def test_cups_helper_waits_for_queue_config_after_lpadmin(tmp_path):
     assert stdout.strip() == "12345678-1234-4234-8234-123456789abc"
 
 
-def test_cups_ppd_routes_png_and_jpeg_to_the_filter():
+def test_cups_ppd_uses_letter_media_and_routes_supported_formats():
     ppd_path = Path(__file__).resolve().parents[1] / "scripts/cups/paper-console.ppd"
     contents = ppd_path.read_text(encoding="utf-8")
 
-    assert "*DefaultPageSize: 58x200mm" in contents
-    assert '*PaperDimension 58x200mm: "164.41 566.93"' in contents
-    assert '*ImageableArea 58x200mm: "14.17 0 150.24 566.93"' in contents
-    assert "*VariablePaperSize: True" in contents
-    assert "*ParamCustomPageSize Width: 1 points 164.41 164.41" in contents
+    assert "*DefaultPageSize: Letter" in contents
+    assert '*PaperDimension Letter: "612 792"' in contents
+    assert '*ImageableArea Letter: "18 18 594 774"' in contents
     assert '*cupsFilter2: "image/png printer/pc1 0 pc1-pdf-to-markdown"' in contents
     assert '*cupsFilter2: "image/jpeg printer/pc1 0 pc1-pdf-to-markdown"' in contents
 
@@ -140,6 +138,7 @@ def test_pi_setup_grants_cups_search_access_to_project_home():
     contents = setup_script.read_text(encoding="utf-8")
 
     assert "tesseract-ocr acl" in contents
+    assert "poppler-utils" not in contents
     assert 'setfacl -m u:lp:--x "$USER_HOME"' in contents
 
 
@@ -261,6 +260,63 @@ def _image_bytes(image_format, *, width=800, height=400):
     return output.getvalue()
 
 
+class _FakePdfPage:
+    def __init__(self, text="", *, has_image=False, ocr_text=""):
+        self.text = text
+        self.has_image = has_image
+        self.ocr_text = ocr_text
+        self.ocr_calls = []
+
+    def get_text(self, _kind, *, textpage=None, sort=False):
+        if textpage is not None:
+            return textpage
+        return self.text
+
+    def get_images(self, *, full=False):
+        return [object()] if self.has_image else []
+
+    def get_textpage_ocr(self, **kwargs):
+        self.ocr_calls.append(kwargs)
+        return self.ocr_text
+
+
+class _FakePdfDocument:
+    def __init__(self, pages, markdown=""):
+        self.pages = pages
+        self.page_count = len(pages)
+        self.markdown = markdown
+        self.markdown_calls = []
+        self.closed = False
+
+    def __iter__(self):
+        return iter(self.pages)
+
+    def load_page(self, index):
+        return self.pages[index]
+
+    def to_markdown(self, **kwargs):
+        self.markdown_calls.append(kwargs)
+        return self.markdown
+
+    def close(self):
+        self.closed = True
+
+
+def _install_fake_pymupdf(monkeypatch, document):
+    opened = []
+
+    def open_pdf(*args, **kwargs):
+        opened.append((args, kwargs))
+        return document
+
+    monkeypatch.setitem(
+        sys.modules,
+        "pymupdf",
+        SimpleNamespace(open=open_pdf),
+    )
+    return opened
+
+
 def test_plain_text_is_wrapped_and_escaped_as_markdown():
     result = pc1_cups.document_to_markdown(
         b"# not a heading\n![not an image](https://example.com/image.png)\n- not a list",
@@ -276,96 +332,53 @@ def test_plain_text_is_wrapped_and_escaped_as_markdown():
 
 
 def test_pdf_text_is_extracted_and_page_breaks_become_paragraph_breaks(monkeypatch):
-    results = [
-        SimpleNamespace(stdout=b"Pages:           2\n"),
-        SimpleNamespace(stdout="First page\fSecond page".encode()),
-        SimpleNamespace(stdout=b"page num type width height\n"),
-    ]
-    calls = []
-
-    def fake_run(command, **kwargs):
-        calls.append(command[0])
-        return results.pop(0)
-
-    monkeypatch.setattr(pc1_cups.subprocess, "run", fake_run)
+    document = _FakePdfDocument(
+        [_FakePdfPage("First page"), _FakePdfPage("Second page")]
+    )
+    opened = _install_fake_pymupdf(monkeypatch, document)
 
     result = pc1_cups.pdf_to_markdown(b"%PDF-1.7 fake", "Manual").decode()
 
-    assert calls == ["pdfinfo", "pdftotext", "pdfimages"]
     assert result == "# Manual\n\nFirst page\n\nSecond page\n"
+    assert opened == [
+        ((), {"stream": b"%PDF-1.7 fake", "filetype": "pdf"})
+    ]
+    assert document.markdown_calls == []
+    assert document.closed
 
 
 def test_pdf_with_images_uses_pymupdf_markdown(monkeypatch):
-    results = [
-        SimpleNamespace(stdout=b"Pages: 1\n"),
-        SimpleNamespace(stdout=b"Introductory text"),
-        SimpleNamespace(
-            stdout=(
-                b"page num type width height\n"
-                b"1 0 image 600 400 rgb 3 8 jpeg no 5 0 300 300 12K 2%\n"
-            )
-        ),
-    ]
-    calls = []
-    converted = []
-
-    def fake_run(command, **_kwargs):
-        calls.append(command[0])
-        return results.pop(0)
-
-    def fake_conversion(pdf_path, title):
-        converted.append((pdf_path.exists(), title))
-        return b"# Manual\n\nIntroductory text\n\n![Photo](data:image/png;base64,AA==)\n"
-
-    monkeypatch.setattr(pc1_cups.subprocess, "run", fake_run)
-    monkeypatch.setattr(pc1_cups, "_pymupdf_pdf_to_markdown", fake_conversion)
+    document = _FakePdfDocument(
+        [_FakePdfPage("Introductory text", has_image=True)],
+        markdown="Introductory text\n\n![Photo](data:image/png;base64,AA==)",
+    )
+    _install_fake_pymupdf(monkeypatch, document)
 
     result = pc1_cups.pdf_to_markdown(b"%PDF-1.7 fake", "Manual")
 
-    assert calls == ["pdfinfo", "pdftotext", "pdfimages"]
-    assert converted == [(True, "Manual")]
     assert result.startswith(b"# Manual")
     assert b"data:image/png;base64" in result
-
-
-def test_text_only_pdf_does_not_load_pymupdf(monkeypatch):
-    results = [
-        SimpleNamespace(stdout=b"Pages: 1\n"),
-        SimpleNamespace(stdout=b"Readable text"),
-        SimpleNamespace(stdout=b"page num type width height\n"),
+    assert document.markdown_calls == [
+        {"embed_images": True, "dpi": 150, "use_ocr": False}
     ]
 
-    def fake_run(command, **_kwargs):
-        return results.pop(0)
 
-    monkeypatch.setattr(pc1_cups.subprocess, "run", fake_run)
-    monkeypatch.setattr(
-        pc1_cups,
-        "_pymupdf_pdf_to_markdown",
-        lambda *_args: pytest.fail("PyMuPDF should not run for text-only PDFs"),
-    )
+def test_text_only_pdf_uses_pymupdf_text_without_markdown_rendering(monkeypatch):
+    document = _FakePdfDocument([_FakePdfPage("Readable text")])
+    _install_fake_pymupdf(monkeypatch, document)
 
     assert pc1_cups.pdf_to_markdown(b"%PDF-1.7 fake", "Manual") == (
         b"# Manual\n\nReadable text\n"
     )
+    assert document.markdown_calls == []
 
 
 def test_pymupdf_conversion_enforces_markdown_size_limit(monkeypatch, tmp_path):
-    class _Document:
-        closed = False
-
-        def to_markdown(self, **_kwargs):
-            return "x" * pc1_cups.MAX_MARKDOWN_BYTES
-
-        def close(self):
-            self.closed = True
-
-    document = _Document()
-    monkeypatch.setitem(
-        sys.modules,
-        "pymupdf",
-        SimpleNamespace(open=lambda _path: document),
+    document = _FakePdfDocument(
+        [_FakePdfPage("Readable text", has_image=True)],
+        markdown="x" * pc1_cups.MAX_MARKDOWN_BYTES,
     )
+    _install_fake_pymupdf(monkeypatch, document)
 
     with pytest.raises(pc1_cups.CUPSPrintError, match="too large to print"):
         pc1_cups._pymupdf_pdf_to_markdown(tmp_path / "job.pdf", "Manual")
@@ -373,28 +386,53 @@ def test_pymupdf_conversion_enforces_markdown_size_limit(monkeypatch, tmp_path):
     assert document.closed
 
 
-def test_scanned_pdf_uses_ocr_fallback(monkeypatch):
-    results = [
-        SimpleNamespace(stdout=b"Pages: 1\n"),
-        SimpleNamespace(stdout=b" \n"),
-    ]
-    monkeypatch.setattr(
-        pc1_cups,
-        "_run_poppler",
-        lambda *_args, **_kwargs: results.pop(0),
-    )
-    ocr_calls = []
-
-    def fake_ocr(pdf_path, title, pages):
-        ocr_calls.append((pdf_path.exists(), title, pages))
-        return b"# Scanned\n\nRecognized words\n"
-
-    monkeypatch.setattr(pc1_cups, "_ocr_pdf_to_markdown", fake_ocr)
+def test_scanned_pdf_uses_pymupdf_ocr(monkeypatch):
+    page = _FakePdfPage(ocr_text="Recognized words")
+    document = _FakePdfDocument([page])
+    _install_fake_pymupdf(monkeypatch, document)
 
     result = pc1_cups.pdf_to_markdown(b"%PDF-1.7 fake", "Scanned")
 
     assert result == b"# Scanned\n\nRecognized words\n"
-    assert ocr_calls == [(True, "Scanned", 1)]
+    assert page.ocr_calls == [
+        {"language": "eng", "dpi": 180, "full": True}
+    ]
+    assert document.closed
+
+
+def test_scanned_pdf_reports_missing_tesseract(monkeypatch):
+    class _PageWithoutTesseract(_FakePdfPage):
+        def get_textpage_ocr(self, **_kwargs):
+            raise RuntimeError("No tessdata specified and Tesseract is not installed")
+
+    document = _FakePdfDocument([_PageWithoutTesseract()])
+    _install_fake_pymupdf(monkeypatch, document)
+
+    with pytest.raises(
+        pc1_cups.CUPSPrintError,
+        match="install tesseract-ocr with English language data",
+    ):
+        pc1_cups.pdf_to_markdown(b"%PDF-1.7 fake", "Scanned")
+
+    assert document.closed
+
+
+def test_pdf_page_limit_is_reported_before_text_extraction(monkeypatch):
+    class _UnreachablePage(_FakePdfPage):
+        def get_text(self, _kind, **_kwargs):
+            pytest.fail("Page extraction should not run after the page limit")
+
+    document = _FakePdfDocument([_UnreachablePage() for _ in range(6)])
+    _install_fake_pymupdf(monkeypatch, document)
+
+    with pytest.raises(pc1_cups.CUPSPrintError, match="up to 5 PDF pages"):
+        pc1_cups.pdf_to_markdown(
+            b"%PDF-1.7 fake",
+            "Manual",
+            max_pages=5,
+        )
+
+    assert document.closed
 
 
 @pytest.mark.parametrize(
@@ -405,10 +443,11 @@ def test_scanned_pdf_uses_ocr_fallback(monkeypatch):
         (b"RaS3raster", "image/pwg-raster"),
     ],
 )
-def test_raster_documents_are_converted_and_ocr_reflowed(
+def test_raster_documents_are_converted_and_preserved_as_images(
     document, content_type, monkeypatch
 ):
     calls = []
+    converted = []
 
     def fake_run(command, **kwargs):
         calls.append(command[0])
@@ -417,42 +456,42 @@ def test_raster_documents_are_converted_and_ocr_reflowed(
             calls.append(command[command.index("-i") + 1])
             assert "PPD" not in kwargs["env"]
             assert "CONTENT_TYPE" not in kwargs["env"]
-        elif command[0] == "pdfinfo":
-            return SimpleNamespace(stdout=b"Pages: 1\n")
-        elif command[0] == "pdftoppm":
-            Path(command[-1]).with_suffix(".png").write_bytes(b"png")
-        elif command[0] == "tesseract":
-            return SimpleNamespace(stdout=b"Recognized receipt text\n")
         return SimpleNamespace(stdout=b"")
+
+    def fake_conversion(pdf_path, title):
+        converted.append((pdf_path.exists(), title))
+        return b"# Mac print\n\n![Page](data:image/png;base64,AA==)\n"
 
     monkeypatch.setenv("PPD", "/etc/cups/paper-console.ppd")
     monkeypatch.setenv("CONTENT_TYPE", content_type)
     monkeypatch.setattr(pc1_cups.subprocess, "run", fake_run)
+    monkeypatch.setattr(
+        pc1_cups,
+        "_pymupdf_pdf_to_markdown",
+        lambda path, title, *, max_pages, use_ocr: fake_conversion(path, title)
+        if max_pages == 10 and not use_ocr
+        else pytest.fail("Raster conversion must skip OCR and enforce the page cap"),
+    )
 
     result = pc1_cups.document_to_markdown(document, "Mac print")
 
-    assert result == b"# Mac print\n\nRecognized receipt text\n"
-    assert calls == [
-        "cupsfilter",
-        content_type,
-        "pdfinfo",
-        "pdftoppm",
-        "tesseract",
-    ]
+    assert result == b"# Mac print\n\n![Page](data:image/png;base64,AA==)\n"
+    assert calls == ["cupsfilter", content_type]
+    assert converted == [(True, "Mac print")]
 
 
-def test_raster_page_limit_is_checked_before_ocr(monkeypatch):
+def test_raster_page_limit_is_checked_before_markdown_conversion(monkeypatch):
     calls = []
 
     def fake_run(command, **kwargs):
         calls.append(command[0])
         if command[0] == "cupsfilter":
             kwargs["stdout"].write(b"%PDF-1.7 converted")
-        elif command[0] == "pdfinfo":
-            return SimpleNamespace(stdout=b"Pages: 2\n")
         return SimpleNamespace(stdout=b"")
 
     monkeypatch.setattr(pc1_cups.subprocess, "run", fake_run)
+    document = _FakePdfDocument([_FakePdfPage(), _FakePdfPage()])
+    _install_fake_pymupdf(monkeypatch, document)
 
     with pytest.raises(pc1_cups.CUPSPrintError, match="up to 1 pages"):
         pc1_cups._raster_to_markdown(
@@ -462,26 +501,9 @@ def test_raster_page_limit_is_checked_before_ocr(monkeypatch):
             max_pages=1,
         )
 
-    assert calls == ["cupsfilter", "pdfinfo"]
-
-
-def test_pdf_page_limit_is_reported_without_extraction(monkeypatch):
-    calls = []
-
-    def fake_run(command, **kwargs):
-        calls.append(command[0])
-        return SimpleNamespace(stdout=b"Pages: 6\n")
-
-    monkeypatch.setattr(pc1_cups.subprocess, "run", fake_run)
-
-    with pytest.raises(pc1_cups.CUPSPrintError, match="up to 5 PDF pages"):
-        pc1_cups.pdf_to_markdown(
-            b"%PDF-1.7 fake",
-            "Manual",
-            max_pages=5,
-        )
-
-    assert calls == ["pdfinfo"]
+    assert calls == ["cupsfilter"]
+    assert document.markdown_calls == []
+    assert document.closed
 
 
 def test_filter_reads_the_configured_pdf_page_limit(tmp_path, monkeypatch):
@@ -493,21 +515,13 @@ def test_filter_reads_the_configured_pdf_page_limit(tmp_path, monkeypatch):
 
 
 def test_blank_pdf_text_is_rejected(monkeypatch):
-    def fake_run(command, **_kwargs):
-        if command[0] == "pdfinfo":
-            return SimpleNamespace(stdout=b"Pages: 1\n")
-        if command[0] == "pdftotext":
-            return SimpleNamespace(stdout=b"\f")
-        if command[0] == "pdftoppm":
-            Path(command[-1]).with_suffix(".png").write_bytes(b"png")
-        elif command[0] == "tesseract":
-            return SimpleNamespace(stdout=b"")
-        return SimpleNamespace(stdout=b"")
-
-    monkeypatch.setattr(pc1_cups.subprocess, "run", fake_run)
+    document = _FakePdfDocument([_FakePdfPage()])
+    _install_fake_pymupdf(monkeypatch, document)
 
     with pytest.raises(pc1_cups.CUPSPrintError, match="no printable text"):
         pc1_cups.pdf_to_markdown(b"%PDF-1.7 fake", "Scanned document")
+
+    assert document.closed
 
 
 def test_runtime_settings_are_global_not_print_endpoint_coupled(tmp_path, monkeypatch):

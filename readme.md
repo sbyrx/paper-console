@@ -319,10 +319,10 @@ and PyMuPDF dependency. Setup grants CUPS search-only access to the project
 owner's home directory so the `lp` user can reach the virtual environment.
 
 The printer reflows PDFs and UTF-8 plain text instead of shrinking whole
-pages. Text-only PDFs use Poppler extraction; PDFs with extractable text and
-embedded images use PyMuPDF to preserve those images in the receipt. Standalone
-PNG and JPEG jobs print directly as grayscale images. Scanned PDFs and driverless
-Apple Raster or PWG Raster jobs use OCR, which can lose layout and graphics.
+pages. PyMuPDF extracts PDF text and preserves embedded images; scanned PDFs
+use PyMuPDF OCR backed by Tesseract, which can lose layout and graphics.
+Standalone PNG and JPEG jobs print directly as grayscale images. Driverless
+Apple Raster and PWG Raster jobs preserve their page imagery.
 The configured PDF page limit is 1 to 10; raster jobs are capped at 10 pages.
 Setup progress and errors appear beside the CUPS setting.
 
@@ -333,10 +333,10 @@ network; do not forward port 631 to the public internet.
 The device opens TCP port 631 only while Network Printing is enabled and
 verifies that the listener is active before advertising the queue.
 
-The queue advertises a 58 mm-wide roll with a 48 mm printable area and a
-variable roll length (default 200 mm) to improve the page shape in the
-computer's print dialog. The PC-1 still reflows the document after submission,
-so the native preview does not show the final receipt typography or line breaks.
+The computer printer uses Letter media in the print dialog to avoid scaling
+source pages down to receipt dimensions before they are submitted. PC-1 still
+reflows documents after submission, so the native preview does not show the
+final receipt typography or line breaks.
 
 ---
 

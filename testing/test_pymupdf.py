@@ -1,7 +1,6 @@
 import io
 import re
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -44,29 +43,9 @@ def _save_rendered_jpeg(printer: CapturePrinter, output_path: Path) -> None:
 
 
 def test_sample_pdf_flows_through_cups_and_renders_embedded_images(monkeypatch):
-    poppler_calls = []
-
-    def fake_poppler(command, _description):
-        poppler_calls.append(command[0])
-        if command[0] == "pdfinfo":
-            return SimpleNamespace(stdout=b"Pages: 3\n")
-        if command[0] == "pdftotext":
-            return SimpleNamespace(stdout=b"Chocolate chip cookies\n")
-        if command[0] == "pdfimages":
-            return SimpleNamespace(
-                stdout=(
-                    b"page num type width height\n"
-                    b"1 0 image 600 400 rgb 3 8 jpeg no 5 0 300 300 12K 2%\n"
-                    b"2 0 image 600 400 rgb 3 8 jpeg no 6 0 300 300 12K 2%\n"
-                )
-            )
-        raise AssertionError(f"Unexpected Poppler command: {command}")
-
-    monkeypatch.setattr(pc1_cups, "_run_poppler", fake_poppler)
     markdown = pc1_cups.pdf_to_markdown(SAMPLE_PDF.read_bytes(), "COMPUTER PRINT")
     markdown_text = markdown.decode("utf-8")
 
-    assert poppler_calls == ["pdfinfo", "pdftotext", "pdfimages"]
     assert "Ingredients" in markdown_text
     assert "Instructions" in markdown_text
     assert len(IMAGE_REFERENCE.findall(markdown_text)) == 2

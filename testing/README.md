@@ -15,9 +15,11 @@ This script will:
 
 Pi-only GPIO dependencies are installed via `requirements-pi.txt` and are not part of the local test workflow.
 
-PyMuPDF PDF-to-Markdown conversion is used by the CUPS filter for PDFs that
-contain both extractable text and embedded images. It is installed from
-`requirements-dev.txt` for tests and `requirements-pi.txt` on Pi devices.
+The CUPS filter uses PyMuPDF for PDF text extraction, embedded-image
+conversion, page counting, and scanned-page OCR. OCR uses the system
+Tesseract installation; `cupsfilter` remains responsible for converting
+driverless raster jobs to PDF. PyMuPDF is installed from `requirements-dev.txt`
+for tests and `requirements-pi.txt` on Pi devices.
 
 Render the recipe fixture through the receipt printer renderer:
 

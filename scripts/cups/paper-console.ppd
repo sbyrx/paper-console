@@ -17,30 +17,19 @@
 *Throughput: "1"
 *OpenUI *PageSize/Media Size: PickOne
 *OrderDependency: 10 AnySetup *PageSize
-*DefaultPageSize: 58x200mm
-*PageSize 58x200mm/58 x 200 mm Roll: "<</PageSize[164.41 566.93]/ImagingBBox null>>setpagedevice"
+*DefaultPageSize: Letter
+*PageSize Letter/Letter: "<</PageSize[612 792]/ImagingBBox null>>setpagedevice"
 *CloseUI: *PageSize
 *OpenUI *PageRegion/Media Size: PickOne
 *OrderDependency: 10 AnySetup *PageRegion
-*DefaultPageRegion: 58x200mm
-*PageRegion 58x200mm/58 x 200 mm Roll: "<</PageSize[164.41 566.93]/ImagingBBox null>>setpagedevice"
+*DefaultPageRegion: Letter
+*PageRegion Letter/Letter: "<</PageSize[612 792]/ImagingBBox null>>setpagedevice"
 *CloseUI: *PageRegion
-*DefaultImageableArea: 58x200mm
-*DefaultPaperDimension: 58x200mm
-*ImageableArea 58x200mm: "14.17 0 150.24 566.93"
-*PaperDimension 58x200mm: "164.41 566.93"
-*VariablePaperSize: True
-*MaxMediaWidth: "164.41"
-*MaxMediaHeight: "36000"
-*MinMediaWidth: "164.41"
-*MinMediaHeight: "144"
-*HWMargins: "14.17 0 14.17 0"
-*CustomPageSize True: "pop pop pop <</PageSize[5 -2 roll]/ImagingBBox null>>setpagedevice"
-*ParamCustomPageSize Width: 1 points 164.41 164.41
-*ParamCustomPageSize Height: 2 points 144 36000
-*ParamCustomPageSize WidthOffset: 3 points 0 0
-*ParamCustomPageSize HeightOffset: 4 points 0 0
-*ParamCustomPageSize Orientation: 5 int 0 0
+*DefaultImageableArea: Letter
+*DefaultPaperDimension: Letter
+*ImageableArea Letter: "18 18 594 774"
+*PaperDimension Letter: "612 792"
+*HWMargins: "18 18 18 18"
 *cupsVersion: 2.2
 *cupsManualCopies: True
 *cupsFilter2: "application/pdf printer/pc1 0 pc1-pdf-to-markdown"

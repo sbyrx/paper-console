@@ -60,7 +60,7 @@ echo "Installing dependencies..."
 apt-get update
 apt-get install -y \
     nginx avahi-daemon python3-venv python3-pip network-manager \
-    dnsmasq-base rfkill dnsutils cups cups-client cups-filters poppler-utils \
+    dnsmasq-base rfkill dnsutils cups cups-client cups-filters \
     tesseract-ocr acl
 
 # Configure journald to stay bounded and SD-card friendly

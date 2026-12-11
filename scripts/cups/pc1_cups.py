@@ -24,10 +24,6 @@ BACKEND_FAILED = 1
 BACKEND_CANCEL = 5
 BACKEND_RETRY_CURRENT = 7
 MARKDOWN_ESCAPE_CHARS = frozenset(r"\`*_{}[]()#+-.!|>~")
-PDF_IMAGE_LIST_ROW = re.compile(
-    rb"^\s*\d+\s+\d+\s+(?:image|mask|smask)\s+",
-    re.MULTILINE,
-)
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
@@ -83,143 +79,116 @@ def _raw_image_content_type(document: bytes) -> str | None:
     return None
 
 
-def _run_poppler(command: list[str], description: str) -> subprocess.CompletedProcess:
-    try:
-        return subprocess.run(
-            command,
-            check=True,
-            capture_output=True,
-            timeout=30,
-        )
-    except FileNotFoundError as exc:
-        raise CUPSPrintError(
-            "PDF support is unavailable; install the poppler-utils package."
-        ) from exc
-    except subprocess.TimeoutExpired as exc:
-        raise CUPSPrintError(f"{description} timed out.") from exc
-    except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or b"").decode("utf-8", errors="replace").strip()
-        raise CUPSPrintError(
-            detail or f"{description} could not read this PDF."
-        ) from exc
-
-
 def pdf_to_markdown(
     pdf_bytes: bytes,
     title: str,
     max_pages: int = MAX_PDF_PAGES,
 ) -> bytes:
-    with tempfile.TemporaryDirectory(prefix="pc1-cups-") as directory:
-        pdf_path = Path(directory) / "job.pdf"
-        pdf_path.write_bytes(pdf_bytes)
-        pages = _pdf_page_count(pdf_path)
-        if pages > max_pages:
-            raise CUPSPrintError(
-                f"This printer accepts up to {max_pages} PDF pages per job."
-            )
-        extracted = _run_poppler(
-            ["pdftotext", "-layout", "-enc", "UTF-8", str(pdf_path), "-"],
-            "PDF text extraction",
-        ).stdout.decode("utf-8", errors="replace")
-        if not extracted.strip():
-            return _ocr_pdf_to_markdown(pdf_path, title, pages)
-        if _pdf_has_images(pdf_path):
-            return _pymupdf_pdf_to_markdown(pdf_path, title)
-    return markdown_from_text(extracted, title)
-
-
-def _pdf_has_images(pdf_path: Path) -> bool:
-    listing = _run_poppler(
-        ["pdfimages", "-list", str(pdf_path)],
-        "PDF image inspection",
+    return _pymupdf_pdf_to_markdown(
+        pdf_bytes,
+        title,
+        max_pages=max_pages,
     )
-    return bool(PDF_IMAGE_LIST_ROW.search(listing.stdout))
 
 
-def _pymupdf_pdf_to_markdown(pdf_path: Path, title: str) -> bytes:
+def _pymupdf_pdf_to_markdown(
+    pdf_source: bytes | Path,
+    title: str,
+    max_pages: int | None = MAX_PDF_PAGES,
+    *,
+    use_ocr: bool = True,
+) -> bytes:
     try:
         import pymupdf
     except ModuleNotFoundError as exc:
-        raise CUPSPrintError(
-            f"PDF image support is unavailable: {exc}"
-        ) from exc
+        raise CUPSPrintError(f"PDF support is unavailable: {exc}") from exc
 
     try:
-        document = pymupdf.open(pdf_path)
-    except (RuntimeError, ValueError) as exc:
-        raise CUPSPrintError(f"PDF image conversion failed: {exc}") from exc
+        if isinstance(pdf_source, bytes):
+            document = pymupdf.open(stream=pdf_source, filetype="pdf")
+        else:
+            document = pymupdf.open(pdf_source)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise CUPSPrintError(f"PDF could not be opened: {exc}") from exc
 
     try:
-        converter = getattr(document, "to_markdown", None)
-        if not callable(converter):
+        page_count = document.page_count
+        if max_pages is not None and page_count > max_pages:
+            unit = "PDF pages" if use_ocr else "pages"
             raise CUPSPrintError(
-                "The installed PyMuPDF version does not support Markdown conversion."
+                f"This printer accepts up to {max_pages} {unit} per job."
             )
-        try:
-            result = converter(
-                embed_images=True,
-                dpi=150,
-                use_ocr=False,
-            )
-        except (RuntimeError, ValueError) as exc:
-            raise CUPSPrintError(f"PDF image conversion failed: {exc}") from exc
-        if not isinstance(result, str):
-            raise CUPSPrintError("PyMuPDF returned an invalid Markdown document.")
-        markdown = result
+        if page_count == 0:
+            raise CUPSPrintError("The PDF contains no printable content.")
+
+        pages = [document.load_page(index) for index in range(page_count)]
+        if not use_ocr:
+            markdown = _document_to_markdown(document)
+        else:
+            page_text = []
+            for page in pages:
+                text = page.get_text("text", sort=True)
+                if not isinstance(text, str):
+                    raise CUPSPrintError("PyMuPDF returned invalid extracted text.")
+                page_text.append(text)
+
+            if not any(text.strip() for text in page_text):
+                return _ocr_pdf_to_markdown(pages, title)
+            if any(page.get_images(full=True) for page in pages):
+                markdown = _document_to_markdown(document)
+            else:
+                return markdown_from_text("\f".join(page_text), title)
+
+        body = markdown.strip()
+        if not body:
+            raise CUPSPrintError("The PDF contains no printable content.")
+        heading = markdown_escape(re.sub(r"\s+", " ", title).strip() or "Print Job")
+        encoded = f"# {heading}\n\n{body}\n".encode("utf-8")
+        if len(encoded) > MAX_MARKDOWN_BYTES:
+            raise CUPSPrintError("Extracted text and images are too large to print.")
+        return encoded
     finally:
         document.close()
 
-    body = markdown.strip()
-    if not body:
-        raise CUPSPrintError("The PDF contains no printable content.")
-    heading = markdown_escape(re.sub(r"\s+", " ", title).strip() or "Print Job")
-    encoded = f"# {heading}\n\n{body}\n".encode("utf-8")
-    if len(encoded) > MAX_MARKDOWN_BYTES:
-        raise CUPSPrintError("Extracted text and images are too large to print.")
-    return encoded
+
+def _document_to_markdown(document) -> str:
+    converter = getattr(document, "to_markdown", None)
+    if not callable(converter):
+        raise CUPSPrintError(
+            "The installed PyMuPDF version does not support Markdown conversion."
+        )
+    try:
+        result = converter(
+            embed_images=True,
+            dpi=150,
+            use_ocr=False,
+        )
+    except (RuntimeError, ValueError) as exc:
+        raise CUPSPrintError(f"PDF Markdown conversion failed: {exc}") from exc
+    if not isinstance(result, str):
+        raise CUPSPrintError("PyMuPDF returned an invalid Markdown document.")
+    return result
 
 
-def _ocr_pdf_to_markdown(pdf_path: Path, title: str, pages: int) -> bytes:
-    with tempfile.TemporaryDirectory(prefix="pc1-cups-ocr-") as directory:
-        page_text = []
-        for page in range(1, pages + 1):
-            image_prefix = Path(directory) / f"page-{page}"
-            _run_poppler(
-                [
-                    "pdftoppm",
-                    "-f",
-                    str(page),
-                    "-l",
-                    str(page),
-                    "-scale-to",
-                    "1800",
-                    "-singlefile",
-                    "-png",
-                    str(pdf_path),
-                    str(image_prefix),
-                ],
-                "PDF page rendering",
-            )
-            image_path = image_prefix.with_suffix(".png")
-            try:
-                result = subprocess.run(
-                    ["tesseract", str(image_path), "stdout", "--psm", "6"],
-                    check=True,
-                    capture_output=True,
-                    timeout=60,
+def _ocr_pdf_to_markdown(pages, title: str) -> bytes:
+    page_text = []
+    for page in pages:
+        try:
+            textpage = page.get_textpage_ocr(language="eng", dpi=180, full=True)
+            text = page.get_text("text", textpage=textpage, sort=True)
+        except (RuntimeError, ValueError) as exc:
+            detail = str(exc)
+            if "tesseract" in detail.lower() and (
+                "not installed" in detail.lower() or "tessdata" in detail.lower()
+            ):
+                detail = (
+                    "OCR support is unavailable; install tesseract-ocr "
+                    "with English language data."
                 )
-            except FileNotFoundError as exc:
-                raise CUPSPrintError(
-                    "OCR support is unavailable; install the tesseract-ocr package."
-                ) from exc
-            except subprocess.TimeoutExpired as exc:
-                raise CUPSPrintError("Document OCR timed out.") from exc
-            except subprocess.CalledProcessError as exc:
-                detail = (exc.stderr or b"").decode(
-                    "utf-8", errors="replace"
-                ).strip()
-                raise CUPSPrintError(detail or "Document OCR failed.") from exc
-            page_text.append(result.stdout.decode("utf-8", errors="replace"))
+            raise CUPSPrintError(f"Document OCR failed: {detail}") from exc
+        if not isinstance(text, str):
+            raise CUPSPrintError("PyMuPDF returned invalid OCR text.")
+        page_text.append(text)
     return markdown_from_text("\f".join(page_text), title)
 
 
@@ -278,20 +247,12 @@ def _raster_to_markdown(
 
         if pdf_path.stat().st_size > MAX_INPUT_BYTES:
             raise CUPSPrintError("Converted raster document is too large.")
-        pages = _pdf_page_count(pdf_path)
-        if pages > max_pages:
-            raise CUPSPrintError(
-                f"This printer accepts up to {max_pages} pages per job."
-            )
-        return _ocr_pdf_to_markdown(pdf_path, title, pages)
-
-
-def _pdf_page_count(pdf_path: Path) -> int:
-    info = _run_poppler(["pdfinfo", str(pdf_path)], "PDF inspection")
-    page_match = re.search(rb"^Pages:\s+(\d+)\s*$", info.stdout, re.MULTILINE)
-    if not page_match:
-        raise CUPSPrintError("Could not determine the number of PDF pages.")
-    return int(page_match.group(1))
+        return _pymupdf_pdf_to_markdown(
+            pdf_path,
+            title,
+            max_pages=max_pages,
+            use_ocr=False,
+        )
 
 
 def document_to_markdown(
