@@ -57,13 +57,24 @@ install_plain_ipp_service() {
     printer_uuid=$(python3 - <<'PY'
 from pathlib import Path
 import re
+import time
 import uuid
 
-contents = Path("/etc/cups/printers.conf").read_text(encoding="utf-8")
-printer = re.search(
-    r"(?ms)^<Printer PaperConsole>\s*(.*?)^</Printer>\s*$",
-    contents,
-)
+printers_path = Path("/etc/cups/printers.conf")
+deadline = time.monotonic() + 5
+printer = None
+while time.monotonic() < deadline:
+    try:
+        contents = printers_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        contents = ""
+    printer = re.search(
+        r"(?ms)^<Printer PaperConsole>\s*(.*?)^</Printer>\s*$",
+        contents,
+    )
+    if printer:
+        break
+    time.sleep(0.1)
 if not printer:
     raise SystemExit("Paper Console queue is missing from CUPS configuration.")
 match = re.search(

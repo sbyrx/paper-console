@@ -2,7 +2,9 @@ import asyncio
 import io
 import json
 import re
+import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError
@@ -68,6 +70,40 @@ def test_cups_helper_opens_tcp_listener_before_advertising_queue():
     assert disabled_branch.index("remove_cups_network_listener") < disabled_branch.index(
         "systemctl disable --now cups.socket"
     )
+
+
+def test_cups_helper_waits_for_queue_config_after_lpadmin(tmp_path):
+    helper_path = Path(__file__).resolve().parents[1] / "scripts/cups/pc1-cups-admin"
+    helper = helper_path.read_text(encoding="utf-8")
+    match = re.search(
+        r'printer_uuid=\$\(python3 - <<\'PY\'\n(.*?)\nPY\n\)',
+        helper,
+        re.DOTALL,
+    )
+
+    assert match
+    printers_path = tmp_path / "printers.conf"
+    script = match.group(1).replace(
+        'Path("/etc/cups/printers.conf")',
+        f"Path({str(printers_path)!r})",
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", script],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    time.sleep(0.2)
+    printers_path.write_text(
+        "<Printer PaperConsole>\n"
+        "UUID urn:uuid:12345678-1234-4234-8234-123456789abc\n"
+        "</Printer>\n",
+        encoding="utf-8",
+    )
+    stdout, stderr = process.communicate(timeout=3)
+
+    assert process.returncode == 0, stderr
+    assert stdout.strip() == "12345678-1234-4234-8234-123456789abc"
 
 
 def test_cups_ppd_routes_png_and_jpeg_to_the_filter():
