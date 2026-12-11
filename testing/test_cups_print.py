@@ -46,6 +46,30 @@ def test_avahi_service_template_is_valid_and_advertises_driverless_formats():
     assert "URF=V1.4,CP1,W8,PQ4,RS300,FN3" in records
 
 
+def test_cups_helper_opens_tcp_listener_before_advertising_queue():
+    helper_path = Path(__file__).resolve().parents[1] / "scripts/cups/pc1-cups-admin"
+    helper = helper_path.read_text(encoding="utf-8")
+    match = re.search(
+        r'cat > "\$CUPS_SOCKET_DROPIN_TEMP" <<EOL\n(.*?)\nEOL',
+        helper,
+        re.DOTALL,
+    )
+
+    assert match
+    assert match.group(1) == "[Socket]\nListenStream=631"
+    assert "systemctl enable --now cups.socket" in helper
+    assert 'ss -H -ltn "sport = :631" | grep -q .' in helper
+    enabled_branch = helper.split('if [ "$STATE" = "enabled" ]; then', 1)[1]
+    enabled_branch = enabled_branch.split("\nsystemctl start cups.service", 1)[0]
+    disabled_branch = helper.split("\nsystemctl start cups.service", 1)[1]
+    assert enabled_branch.index("install_cups_network_listener") < enabled_branch.index(
+        "install_plain_ipp_service"
+    )
+    assert disabled_branch.index("remove_cups_network_listener") < disabled_branch.index(
+        "systemctl disable --now cups.socket"
+    )
+
+
 def test_cups_ppd_routes_png_and_jpeg_to_the_filter():
     ppd_path = Path(__file__).resolve().parents[1] / "scripts/cups/paper-console.ppd"
     contents = ppd_path.read_text(encoding="utf-8")

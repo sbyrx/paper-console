@@ -330,6 +330,8 @@ CUPS advertises the printer over plain IPP so clients do not need to trust a
 device certificate. Print jobs are unencrypted in transit, and the shared
 queue does not require user authentication. Only enable this on a trusted
 network; do not forward port 631 to the public internet.
+The device opens TCP port 631 only while Network Printing is enabled and
+verifies that the listener is active before advertising the queue.
 
 The queue advertises a 58 mm-wide roll with a 48 mm printable area and a
 variable roll length (default 200 mm) to improve the page shape in the
