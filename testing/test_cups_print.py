@@ -72,6 +72,14 @@ def test_cups_helper_opens_tcp_listener_before_advertising_queue():
     )
 
 
+def test_disabling_network_printing_preserves_the_cups_queue_uuid():
+    helper_path = Path(__file__).resolve().parents[1] / "scripts/cups/pc1-cups-admin"
+    helper = helper_path.read_text(encoding="utf-8")
+    disabled_branch = helper.split("\nsystemctl start cups.service", 1)[1]
+
+    assert "lpadmin -x PaperConsole" not in disabled_branch
+
+
 def test_cups_helper_waits_for_queue_config_after_lpadmin(tmp_path):
     helper_path = Path(__file__).resolve().parents[1] / "scripts/cups/pc1-cups-admin"
     helper = helper_path.read_text(encoding="utf-8")

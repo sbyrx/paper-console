@@ -224,9 +224,6 @@ if [ "$STATE" = "enabled" ]; then
 fi
 
 systemctl start cups.service
-if lpstat -p PaperConsole >/dev/null 2>&1; then
-    lpadmin -x PaperConsole
-fi
 if ! disabled_cups_settings_present; then
     if ! cupsctl --no-share-printers --no-remote-any BrowseLocalProtocols=dnssd &&
         ! disabled_cups_settings_present; then
