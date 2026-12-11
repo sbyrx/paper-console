@@ -198,6 +198,8 @@ Configuration is handled entirely via the **Web UI** at `http://pc-1.local` (or 
 ### Global Settings
 * **Location:** City name, Latitude, Longitude, Timezone (with search functionality)
 * **Time Format:** 12-hour (AM/PM) or 24-hour format
+* **Network Printing:** Enable a device-managed CUPS/IPP printer and set its PDF page limit
+* **Network Printing:** Enable a device-managed CUPS/IPP printer and set its PDF page limit
 
 ### Channel System
 * **8 Channel Positions:** Each position (1-8) represents a slot on the rotary dial
@@ -297,6 +299,42 @@ For non-git production units, build versioned release artifacts with:
 
 Devices can opt into beta OTA builds from **General Settings → Updates → Beta Releases**.
 See `scripts/RELEASE.md` for the current stable and beta release paths, including the tag-driven GitHub publish workflow, the recommended `main` and `beta` branch lanes, and hotfix guidance for stable OTA releases.
+
+### Printing from a Computer with CUPS / IPP
+
+Enable **Network Printing** in the standalone section of General
+Settings. PC-1 provisions and manages its own shared **Paper Console** printer;
+the CUPS server, document conversion, and printing all run on the device. Add
+the discovered printer from your computer's built-in printer settings. No
+Print Endpoint module or computer-side installation is required.
+
+PC-1 devices provisioned before this feature need a one-time administrator
+update to install the root-owned CUPS helper and its restricted sudo
+permission. The web app cannot grant itself root access; new installations
+receive this permission from device provisioning.
+
+For existing CUPS installations, rerun `sudo scripts/setup_pi.sh` from the
+project root after updating to install the virtual-environment-backed filter
+and PyMuPDF dependency. Setup grants CUPS search-only access to the project
+owner's home directory so the `lp` user can reach the virtual environment.
+
+The printer reflows PDFs and UTF-8 plain text instead of shrinking whole
+pages. Text-only PDFs use Poppler extraction; PDFs with extractable text and
+embedded images use PyMuPDF to preserve those images in the receipt. Standalone
+PNG and JPEG jobs print directly as grayscale images. Scanned PDFs and driverless
+Apple Raster or PWG Raster jobs use OCR, which can lose layout and graphics.
+The configured PDF page limit is 1 to 10; raster jobs are capped at 10 pages.
+Setup progress and errors appear beside the CUPS setting.
+
+CUPS advertises the printer over plain IPP so clients do not need to trust a
+device certificate. Print jobs are unencrypted in transit, and the shared
+queue does not require user authentication. Only enable this on a trusted
+network; do not forward port 631 to the public internet.
+
+The queue advertises a 58 mm-wide roll with a 48 mm printable area and a
+variable roll length (default 200 mm) to improve the page shape in the
+computer's print dialog. The PC-1 still reflows the document after submission,
+so the native preview does not show the final receipt typography or line breaks.
 
 ---
 

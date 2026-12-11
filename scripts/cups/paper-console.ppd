@@ -1,0 +1,51 @@
+*PPD-Adobe: "4.3"
+*FormatVersion: "4.3"
+*FileVersion: "1.0"
+*LanguageVersion: English
+*LanguageEncoding: ISOLatin1
+*PCFileName: "PC1.PPD"
+*Manufacturer: "Paper Console"
+*Product: "(Paper Console)"
+*ModelName: "Paper Console Markdown Printer"
+*NickName: "Paper Console (Markdown reflow)"
+*ShortNickName: "Paper Console"
+*PSVersion: "(3010.000) 0"
+*LanguageLevel: "3"
+*ColorDevice: False
+*DefaultColorSpace: Gray
+*FileSystem: False
+*Throughput: "1"
+*OpenUI *PageSize/Media Size: PickOne
+*OrderDependency: 10 AnySetup *PageSize
+*DefaultPageSize: 58x200mm
+*PageSize 58x200mm/58 x 200 mm Roll: "<</PageSize[164.41 566.93]/ImagingBBox null>>setpagedevice"
+*CloseUI: *PageSize
+*OpenUI *PageRegion/Media Size: PickOne
+*OrderDependency: 10 AnySetup *PageRegion
+*DefaultPageRegion: 58x200mm
+*PageRegion 58x200mm/58 x 200 mm Roll: "<</PageSize[164.41 566.93]/ImagingBBox null>>setpagedevice"
+*CloseUI: *PageRegion
+*DefaultImageableArea: 58x200mm
+*DefaultPaperDimension: 58x200mm
+*ImageableArea 58x200mm: "14.17 0 150.24 566.93"
+*PaperDimension 58x200mm: "164.41 566.93"
+*VariablePaperSize: True
+*MaxMediaWidth: "164.41"
+*MaxMediaHeight: "36000"
+*MinMediaWidth: "164.41"
+*MinMediaHeight: "144"
+*HWMargins: "14.17 0 14.17 0"
+*CustomPageSize True: "pop pop pop <</PageSize[5 -2 roll]/ImagingBBox null>>setpagedevice"
+*ParamCustomPageSize Width: 1 points 164.41 164.41
+*ParamCustomPageSize Height: 2 points 144 36000
+*ParamCustomPageSize WidthOffset: 3 points 0 0
+*ParamCustomPageSize HeightOffset: 4 points 0 0
+*ParamCustomPageSize Orientation: 5 int 0 0
+*cupsVersion: 2.2
+*cupsManualCopies: True
+*cupsFilter2: "application/pdf printer/pc1 0 pc1-pdf-to-markdown"
+*cupsFilter2: "image/jpeg printer/pc1 0 pc1-pdf-to-markdown"
+*cupsFilter2: "image/png printer/pc1 0 pc1-pdf-to-markdown"
+*cupsFilter2: "image/urf printer/pc1 0 pc1-pdf-to-markdown"
+*cupsFilter2: "image/pwg-raster printer/pc1 0 pc1-pdf-to-markdown"
+*cupsFilter2: "text/plain printer/pc1 0 pc1-pdf-to-markdown"
